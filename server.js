@@ -5,6 +5,8 @@ const { WebSocketServer } = require("ws");
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const BRIDGE_TOKEN = (process.env.BRIDGE_TOKEN || "").trim();
 const MAX_BODY_BYTES = 25 * 1024 * 1024; // 25 MiB
+const MAX_WS_PAYLOAD_BYTES = 2 * 1024 * 1024; // 2 MiB
+const MAX_ACTIVE_WS = 256;
 const REQUEST_TIMEOUT_MS = 30000;
 
 if (!BRIDGE_TOKEN) {
@@ -80,9 +82,23 @@ const server = http.createServer((req, res) => {
 
     const headers = {};
     for (const [k, v] of Object.entries(req.headers)) {
-      if (k === "host" || k === "connection" || k === "content-length") continue;
+      const kl = k.toLowerCase();
+      if (
+        kl === "host" ||
+        kl === "connection" ||
+        kl === "content-length" ||
+        kl === "x-zc-bridge-secret" ||
+        kl === "x-forwarded-for" ||
+        kl === "x-real-ip"
+      ) {
+        continue;
+      }
       if (typeof v === "string") headers[k] = v;
       else if (Array.isArray(v)) headers[k] = v.join(", ");
+    }
+    const clientIp = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : "";
+    if (clientIp) {
+      headers["x-forwarded-for"] = clientIp;
     }
 
     const timer = setTimeout(() => {
@@ -117,7 +133,7 @@ const server = http.createServer((req, res) => {
 });
 
 const wssControl = new WebSocketServer({ noServer: true });
-const wssProxy = new WebSocketServer({ noServer: true });
+const wssProxy = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD_BYTES });
 
 server.on("upgrade", (req, socket, head) => {
   const urlPath = (req.url || "").split("?")[0];
@@ -215,6 +231,12 @@ server.on("upgrade", (req, socket, head) => {
 
   // External peer WebSocket upgrade -> forward over active bridge
   if (!activeBridge || activeBridge.readyState !== 1) {
+    socket.write("HTTP/1.1 503 Service Unavailable\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  if (activeWs.size >= MAX_ACTIVE_WS) {
     socket.write("HTTP/1.1 503 Service Unavailable\r\n\r\n");
     socket.destroy();
     return;
