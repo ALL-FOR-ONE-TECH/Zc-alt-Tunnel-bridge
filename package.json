@@ -1,0 +1,16 @@
+{
+  "name": "railway-tunnel-bridge",
+  "version": "1.0.0",
+  "description": "Universal lightweight HTTP + WebSocket reverse-tunnel bridge for Railway (free-tier sleep-friendly)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}
